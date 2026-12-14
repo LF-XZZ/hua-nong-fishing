@@ -195,8 +195,7 @@ function restoreProgress() {
   digCd = 0;
   baseUnlocked = !!p.base;
   pondAlive = true;
-  MODE = 'pond';
-  enterPond();
+  resumeReady = true;         /* 先停在开始界面，点「开始游戏」才进钓场 */
   return true;
 }
 window.addEventListener('pagehide', saveProg);
@@ -231,6 +230,8 @@ const easeBack = p => { const c1 = 1.70158, c3 = c1 + 1; return 1 + c3 * Math.po
 
 /* ---------- 全局状态 ---------- */
 let MODE = 'title';           // title | comic | story | pond
+const GAME_VER = 'v0.01';
+let resumeReady = false;      // 有存档：停在标题页，点开始再进钓场
 let now = 0, last = 0;
 let fade = 0, fadeDir = 0, fadeCb = null;   // 0..1 黑场
 let tapQueue = [];
@@ -278,6 +279,13 @@ function drawTitle(ts) {
     ctx.fillText(b.label, b.cx, b.cy + 2);
     ctx.restore();
   }
+  ctx.save();
+  ctx.textAlign = 'right'; ctx.textBaseline = 'alphabetic';
+  font(26, 600);
+  ctx.shadowColor = 'rgba(20,26,16,0.55)'; ctx.shadowBlur = 8;
+  ctx.fillStyle = 'rgba(255,251,239,0.9)';
+  ctx.fillText(GAME_VER, W - 30, H - 28);
+  ctx.restore();
   if (titleHint.text && ts < titleHint.until) {
     ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
     font(34, 500);
@@ -2238,7 +2246,11 @@ function tapAll(p) {
   if (MODE === 'title') {
     for (const b of TITLE_BTN) {
       if (inBtn(b, p)) {
-        if (b.key === 'start') { SFX.click(); startComic(now); }
+        if (b.key === 'start') {
+          SFX.click();
+          if (resumeReady) { resumeReady = false; enterPond(); }
+          else startComic(now);
+        }
         else if (b.key === 'about') { SFX.click(); openQR(); }
         else { SFX.click(); titleHint = { text: '「' + b.label + '」还在做，先钓鱼吧', until: performance.now() + 1600 }; }
         return;
