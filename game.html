@@ -219,7 +219,7 @@ function saveProg() {
   try {
     localStorage.setItem(PROG_KEY, JSON.stringify({
       v: 3, tutorial: 1, cut: lineCut ? 1 : 0, hook2: doubleHook ? 1 : 0, tuT: tuT >= 3 ? 3 : (tuT >= 2 ? 2 : 1), rod: rodSet, worm: bait, pack: packLeft, packOn: baitPack ? 1 : 0,
-      baitSel: baitSel, digLeft: digLeft, aff: affection, feedLeft: feedLeft, feedUntil: feedUntil, fix: rodFixed ? 1 : 0, cnt: catchCount, base: baseUnlocked ? 1 : 0, t: Date.now()
+      coins: coins, fbag: fbag, baitSel: baitSel, digLeft: digLeft, aff: affection, feedLeft: feedLeft, feedUntil: feedUntil, fix: rodFixed ? 1 : 0, cnt: catchCount, base: baseUnlocked ? 1 : 0, t: Date.now()
     }));
   } catch (e) { }
 }
@@ -243,6 +243,8 @@ function restoreProgress() {
   baseUnlocked = !!p.base;
   lineCut = !!p.cut;
   doubleHook = !!p.hook2;
+  if (typeof p.coins === 'number') coins = p.coins;
+  if (p.fbag && typeof p.fbag === 'object') fbag = p.fbag;
   pondAlive = true;
   resumeReady = true;         /* 先停在开始界面，点「开始游戏」才进钓场 */
   return true;
@@ -279,7 +281,7 @@ const easeBack = p => { const c1 = 1.70158, c3 = c1 + 1; return 1 + c3 * Math.po
 
 /* ---------- 全局状态 ---------- */
 let MODE = 'title';           // title | comic | story | pond
-const GAME_VER = 'v0.02';
+const GAME_VER = 'v0.03';
 let resumeReady = false;      // 有存档：停在标题页，点开始再进钓场
 let now = 0, last = 0;
 let fade = 0, fadeDir = 0, fadeCb = null;   // 0..1 黑场
@@ -511,7 +513,8 @@ function step() {
       A.who = b.who || A.who;
       if (b.text) { A.text = b.text; }
       A.typed = A.text.length; A.typing = false;
-      A.opts = b.opts; A.sel = -1; A.optT = now; A.asking = true; A.showBox = true;
+      A.opts = (b.opts || []).filter(function (o) { return !o.hook2 || doubleHook; });
+      A.sel = -1; A.optT = now; A.asking = true; A.showBox = true;
       return;
     }
     if (b.t === 'card') { A.item = null; openCard(b.id, () => { si++; step(); }); return; }
@@ -523,6 +526,7 @@ function step() {
 
 function endStory() {
   A.overlay = false; A.asking = false; A.opts = null;
+  if (storyExitTo === 'shop') { storyExitTo = ''; shopTab = 0; MODE = 'shop'; return; }
   if (storyExitTo === 'grill') { storyExitTo = 'pond'; MODE = 'grill'; return; }
   if (storyExitTo === 'base') {
     storyExitTo = 'pond';
@@ -1572,6 +1576,7 @@ let digLeft = 5, digCd = 0, baseUnlocked = false, baseCam = 1, baitPack = false,
 let lineCut = false, doubleHook = false, caughtExtra = null;
 let grillPending = false, grillPick = null, grillT0 = 0, grilled = 0;
 let bagBack = 'pond';
+let coins = 0, fbag = {}, shopTab = 0, shopMsg = '', shopMsgT = 0;
 let affection = 0;   // 渔夫猫猫好感度
 let feedLeft = 3;    // 本轮还能喂几条
 let feedUntil = 0;   // 冷却结束时间戳
@@ -1798,7 +1803,8 @@ const SENIOR_STORY = [
   { t: 'say', who: '黑猫前辈', text: '看什么看。' },
   { t: 'choice', opts: [
     { label: '前辈你不钓鱼吗？', to: 'a1' },
-    { label: '前辈你有什么装备吗？', to: 'a2' }
+    { label: '前辈你有什么装备吗？', to: 'a2' },
+    { label: '你这收鱼不', to: 'shop', hook2: true }
   ] },
   { label: 'a1' },
   { t: 'say', who: '黑猫前辈', text: '我曾经是湿地公园叱诧风云的钓鱼猫，直到我杆被华农鱼怪折断了。' },
@@ -1820,6 +1826,10 @@ const SENIOR_STORY = [
   { t: 'act', fn: () => { CODEX.fish.koi = Math.max(0, (CODEX.fish.koi || 0) - 1); saveCodex(); doubleHook = true; lineCut = false; saveProg(); } },
   { t: 'say', who: '我', text: '（换上了双子线钩 · 一次能上两条鱼）' },
   { t: 'act', fn: () => { storyExitTo = 'base'; } },
+  { t: 'end' },
+  { label: 'shop' },
+  { t: 'say', who: '黑猫前辈', text: '……收。拎过来我看看。' },
+  { t: 'act', fn: () => { storyExitTo = 'shop'; } },
   { t: 'end' },
   { label: 'later' },
   { t: 'say', who: '我', text: '（先回去再钓钓吧）' },
@@ -2016,6 +2026,171 @@ function drawGrill(ts) {
   ctx.restore();
 }
 
+
+/* ---------- 黑猫商城 ---------- */
+const PRICE = { weed: 5, deadwood: 5, mosquito: 15, karimo_r: 25, pleco: 25, tilapia: 30, shrimp: 45, hemiculter: 60, goby: 70, karimo_sr: 75, crucian: 115, rhodeus: 190, koi: 400 };
+const SHOP_GOODS = [
+  { key: 'worm', name: '蚯蚓 ×5', price: 120, desc: '省一次挖土，应急用', col: '#9fb08f', img: 'WORM' },
+  { key: 'bait', name: '野战蓝鲫 ×1', price: 450, desc: '鲫鱼上鱼率 +20% · 可用 5 次', col: '#c9a6ff', img: 'BAIT_PACK' }
+];
+const SHOP_TAB = [{ x: 120, y: 292, w: 380, h: 92 }, { x: 580, y: 292, w: 380, h: 92 }];
+function shopRarColor(r) { return r === 'SSR' ? '#ffd479' : (r === 'SR' ? '#c9a6ff' : (r === 'R' ? '#8fc7ff' : '#9fb08f')); }
+const SHOP_SELLALL = { x: 70, y: H - 200, w: 430, h: 96 };
+const SHOP_CLOSE = { x: W - 500, y: H - 200, w: 430, h: 96 };
+function bagList() {
+  const out = [];
+  for (const k in fbag) {
+    if ((fbag[k] || 0) > 0 && PRICE[k]) {
+      const c = CARDS[k] || {};
+      const stem = String(c.img || '').replace(/^.*[\/\\]/, '').replace(/\.[^.]+$/, '').toUpperCase();
+      out.push({ id: k, n: fbag[k], p: PRICE[k], name: c.name || k, rar: c.rarity || 'R', imgk: c.imgkey || stem });
+    }
+  }
+  out.sort(function (a, b) { return b.p - a.p; });
+  return out;
+}
+function bagTotal() { const l = bagList(); let t = 0; for (let i = 0; i < l.length; i++) t += l[i].p * l[i].n; return t; }
+function sellFish(id) {
+  const have = fbag[id] || 0;
+  if (have <= 0) return;
+  const p = PRICE[id] || 0;
+  fbag[id] = have - 1; if (fbag[id] <= 0) delete fbag[id]; coins += p;
+  shopMsg = '卖出 ' + ((CARDS[id] && CARDS[id].name) || id) + ' · +' + p + ' 喵喵币'; shopMsgT = now;
+  SFX.select(); saveProg();
+}
+function sellAll() {
+  const l = bagList(); let gain = 0, n = 0;
+  for (let i = 0; i < l.length; i++) { gain += l[i].p * l[i].n; n += l[i].n; delete fbag[l[i].id]; }
+  if (!n) { shopMsg = '没有能卖的鱼货'; shopMsgT = now; SFX.click(); return; }
+  coins += gain; shopMsg = '全部卖出 · +' + gain + ' 喵喵币'; shopMsgT = now;
+  SFX.select(); saveProg();
+}
+function buyGood(g) {
+  if (coins < g.price) { shopMsg = '喵喵币不够，再去钓几条吧'; shopMsgT = now; SFX.click(); return; }
+  coins -= g.price;
+  if (g.key === 'worm') bait += 5;
+  if (g.key === 'bait') { baitPack = true; packLeft += 5; }
+  shopMsg = '买到 ' + g.name; shopMsgT = now; SFX.select(); saveProg();
+}
+function shopTap(p) {
+  if (inBtn(SHOP_CLOSE, p) || p.y > H - 84) { SFX.click(); MODE = baseUnlocked ? 'base' : 'pond'; return; }
+  if (shopTab === 0 && inBtn(SHOP_SELLALL, p)) { sellAll(); return; }
+  if (p.y > 292 && p.y < 384) {
+    if (inBtn(SHOP_TAB[0], p)) { if (shopTab !== 0) { shopTab = 0; SFX.click(); } return; }
+    if (inBtn(SHOP_TAB[1], p)) { if (shopTab !== 1) { shopTab = 1; SFX.click(); } return; }
+    return;
+  }
+  if (shopTab === 0) {
+    const l = bagList();
+    for (let i = 0; i < l.length && i < 12; i++) {
+      const y = 404 + i * 102;
+      if (p.y > y && p.y < y + 96 && p.x > 70 && p.x < W - 70) { sellFish(l[i].id); return; }
+    }
+  } else {
+    for (let i = 0; i < SHOP_GOODS.length; i++) {
+      const y = 430 + i * 200;
+      if (p.y > y && p.y < y + 180 && p.x > 70 && p.x < W - 70) { buyGood(SHOP_GOODS[i]); return; }
+    }
+  }
+}
+function drawShop(ts) {
+  ctx.save();
+  ctx.fillStyle = 'rgba(9,13,10,0.965)'; ctx.fillRect(0, 0, W, H);
+  ctx.textAlign = 'center';
+  font(46, 700); ctx.fillStyle = '#f6eeda';
+  ctx.fillText('黑猫商城', W / 2, 190);
+  font(22, 600); ctx.fillStyle = 'rgba(234,228,208,0.5)';
+  ctx.fillText('前辈的小摊 · 明码标价', W / 2, 234);
+  ctx.fillStyle = 'rgba(240,232,210,0.10)'; rr(W - 340, 112, 300, 84, 20); ctx.fill();
+  ctx.strokeStyle = 'rgba(240,232,210,0.20)'; ctx.lineWidth = 2; rr(W - 340, 112, 300, 84, 20); ctx.stroke();
+  font(30, 800); ctx.fillStyle = '#e8d9a8';
+  ctx.fillText('喵喵币 ' + coins, W - 190, 166);
+
+  for (let i = 0; i < 2; i++) {
+    const t = SHOP_TAB[i], on = shopTab === i;
+    ctx.fillStyle = on ? '#e8e0c8' : 'rgba(240,232,210,0.10)';
+    rr(t.x, t.y, t.w, t.h, 24); ctx.fill();
+    font(30, 700); ctx.fillStyle = on ? '#1c2418' : 'rgba(240,232,210,0.75)';
+    ctx.fillText(i ? '购 买' : '出 售', t.x + t.w / 2, t.y + 58);
+  }
+
+  if (shopTab === 0) {
+    const l = bagList();
+    if (!l.length) {
+      font(30, 600); ctx.fillStyle = 'rgba(234,228,208,0.45)';
+      ctx.fillText('鱼护是空的，去钓几条再来吧', W / 2, 900);
+    }
+    for (let i = 0; i < l.length && i < 12; i++) {
+      const it = l[i], y = 404 + i * 102, x = 70, w = W - 140;
+      ctx.fillStyle = 'rgba(238,232,214,0.07)'; rr(x, y, w, 96, 18); ctx.fill();
+      ctx.strokeStyle = 'rgba(240,232,210,0.13)'; ctx.lineWidth = 2; rr(x, y, w, 96, 18); ctx.stroke();
+      const ic = it.imgk ? IMG[it.imgk] : null;
+      if (ic && ic.width) {
+        const sc = 64 / Math.max(ic.width, ic.height);
+        ctx.drawImage(ic, x + 62 - ic.width * sc / 2, y + 48 - ic.height * sc / 2, ic.width * sc, ic.height * sc);
+      }
+      ctx.textAlign = 'left';
+      font(30, 700); ctx.fillStyle = '#f2ead6';
+      ctx.fillText(it.name, x + 116, y + 48);
+      font(20, 700); ctx.fillStyle = shopRarColor(it.rar);
+      ctx.fillText(it.rar, x + 116, y + 76);
+      ctx.textAlign = 'center';
+      font(28, 700); ctx.fillStyle = 'rgba(240,232,210,0.80)';
+      ctx.fillText('×' + it.n, x + w - 420, y + 58);
+      font(30, 800); ctx.fillStyle = '#e8d9a8';
+      ctx.fillText(it.p, x + w - 300, y + 58);
+      ctx.fillStyle = '#e8e0c8'; rr(x + w - 215, y + 18, 150, 60, 16); ctx.fill();
+      font(26, 800); ctx.fillStyle = '#1c2418';
+      ctx.fillText('卖 1 条', x + w - 140, y + 58);
+    }
+    ctx.textAlign = 'left';
+    ctx.fillStyle = 'rgba(232,217,168,0.14)'; rr(SHOP_SELLALL.x, SHOP_SELLALL.y, SHOP_SELLALL.w, SHOP_SELLALL.h, 24); ctx.fill();
+    ctx.strokeStyle = 'rgba(232,217,168,0.45)'; ctx.lineWidth = 2; rr(SHOP_SELLALL.x, SHOP_SELLALL.y, SHOP_SELLALL.w, SHOP_SELLALL.h, 24); ctx.stroke();
+    ctx.textAlign = 'center';
+    font(28, 700); ctx.fillStyle = '#e8d9a8';
+    ctx.fillText('全部卖出 · ' + bagTotal() + ' 币', SHOP_SELLALL.x + SHOP_SELLALL.w / 2, SHOP_SELLALL.y + 60);
+  } else {
+    for (let i = 0; i < SHOP_GOODS.length; i++) {
+      const g = SHOP_GOODS[i], y = 430 + i * 200, x = 70, w = W - 140;
+      const ok = coins >= g.price;
+      ctx.fillStyle = 'rgba(238,232,214,0.07)'; rr(x, y, w, 180, 22); ctx.fill();
+      ctx.strokeStyle = 'rgba(240,232,210,0.14)'; ctx.lineWidth = 2; rr(x, y, w, 180, 22); ctx.stroke();
+      const ic = IMG[g.img];
+      if (ic && ic.width) {
+        const sc = 110 / Math.max(ic.width, ic.height);
+        ctx.drawImage(ic, x + 90 - ic.width * sc / 2, y + 90 - ic.height * sc / 2, ic.width * sc, ic.height * sc);
+      }
+      ctx.textAlign = 'left';
+      font(34, 700); ctx.fillStyle = '#f2ead6';
+      ctx.fillText(g.name, x + 190, y + 76);
+      font(22, 600); ctx.fillStyle = 'rgba(234,228,208,0.55)';
+      ctx.fillText(g.desc, x + 190, y + 118);
+      ctx.textAlign = 'right';
+      font(34, 800); ctx.fillStyle = ok ? '#e8d9a8' : 'rgba(232,217,168,0.35)';
+      ctx.fillText(g.price + ' 币', x + w - 60, y + 78);
+      ctx.fillStyle = ok ? '#e8e0c8' : 'rgba(232,224,200,0.22)';
+      rr(x + w - 290, y + 104, 230, 56, 16); ctx.fill();
+      ctx.textAlign = 'center';
+      font(24, 800); ctx.fillStyle = ok ? '#1c2418' : 'rgba(28,36,24,0.45)';
+      ctx.fillText('买', x + w - 175, y + 141);
+    }
+  }
+
+  ctx.fillStyle = 'rgba(232,224,200,0.16)'; rr(SHOP_CLOSE.x, SHOP_CLOSE.y, SHOP_CLOSE.w, SHOP_CLOSE.h, 24); ctx.fill();
+  ctx.strokeStyle = 'rgba(240,232,210,0.30)'; ctx.lineWidth = 2; rr(SHOP_CLOSE.x, SHOP_CLOSE.y, SHOP_CLOSE.w, SHOP_CLOSE.h, 24); ctx.stroke();
+  ctx.textAlign = 'center';
+  font(28, 700); ctx.fillStyle = 'rgba(240,244,234,0.85)';
+  ctx.fillText('关 闭', SHOP_CLOSE.x + SHOP_CLOSE.w / 2, SHOP_CLOSE.y + 60);
+
+  if (shopMsg && now - shopMsgT < 2200) {
+    ctx.globalAlpha = Math.min(1, (2200 - (now - shopMsgT)) / 400);
+    font(28, 700); ctx.fillStyle = '#e8d9a8';
+    ctx.fillText(shopMsg, W / 2, H - 116);
+    ctx.globalAlpha = 1;
+  }
+  ctx.textAlign = 'left';
+  ctx.restore();
+}
 function bagItems() {
   const it = [];
   it.push({ id: 'worm', img: 'WORM', name: '蚯蚓', n: bait, rar: 'N', col: '#9fb08f', desc: '挖土挖来的天然饵' });
@@ -2193,7 +2368,8 @@ function pondTap(p) {
       caughtExtra = null;
       if (!list.length) { resetPlay(); return; }
       catchCount += list.length;
-      list.forEach(f => addFishCard(f.id));
+      list.forEach(f => { addFishCard(f.id); fbag[f.id] = (fbag[f.id] || 0) + 1; });
+  saveProg();
       const cutNow = !doubleHook && list.some(f => f.rarity === 'SSR');
       const openNext = (i) => {
         if (i >= list.length) {
@@ -2854,6 +3030,7 @@ function tapAll(p) {
   if (MODE === 'comic') { comicTap(); return; }
   if (MODE === 'card') { closeCard(); return; }
   if (MODE === 'bag') { bagTap(p); return; }
+  if (MODE === 'shop') { shopTap(p); return; }
   if (MODE === 'grill') { grillTap(p); return; }
   if (MODE === 'base') { baseTap(p); return; }
   if (MODE === 'story') {
@@ -2932,6 +3109,7 @@ function loopBody(ts) {
   if (MODE === 'title') { drawTitle(ts); if (settingsOpen) drawSettings(); }
   else if (MODE === 'comic') { comicTick(ts); drawComic(ts); }
   else if (MODE === 'base') { drawBase(ts); }
+  else if (MODE === 'shop') { drawShop(ts); }
   else if (MODE === 'grill') { drawBase(ts); drawGrill(ts); }
   else if (MODE === 'bag') { drawBag(ts); }
   else if (MODE === 'story') { drawStory(ts); }
@@ -3133,6 +3311,70 @@ function drawStoryOnly(ts) {
     };
     setTimeout(() => { startStory(); tick(); }, 400);
   }
+})();
+/* 商城截图：?shot=shop|shopbuy */
+(function () {
+  const q = new URLSearchParams(location.search);
+  const s = q.get('shot');
+  if (s === 'seniorgate') {
+    const wait = setInterval(function () {
+      if (pending > 0) return;
+      clearInterval(wait);
+      tuT = 3; baseUnlocked = true; doubleHook = q.get('hook2') === '1'; MODE = 'base';
+      startStory(SENIOR_STORY); si = 3; step(); A.optT = -99999;
+      const n0 = (A.opts || []).length;
+      setTimeout(function () {
+        let o = 'OPTS n=' + n0 + ' [' + (A.opts || []).map(function (x) { return x.label; }).join(' / ') + ']';
+        if (q.get('pick') !== null) {
+          A.sel = parseInt(q.get('pick'), 10) || 0; advanceStory();
+          setTimeout(function () {
+            A.typed = 999; A.typing = false; advanceStory();
+            setTimeout(function () { document.title = o + ' -> mode=' + MODE + ' tab=' + shopTab; }, 200);
+          }, 200);
+        } else document.title = o;
+      }, 300);
+    }, 60);
+    return;
+  }
+  if (s === 'shoptest') {
+    const wait = setInterval(function () {
+      if (pending > 0) return;
+      clearInterval(wait);
+      tuT = 3; baseUnlocked = true; MODE = 'shop';
+      coins = 200; fbag = { koi: 2, weed: 1 }; bait = 1;
+      const c0 = coins;
+      sellFish('koi'); const c1 = coins;
+      buyGood(SHOP_GOODS[0]); const c2 = coins, b2 = bait;
+      sellAll(); const c3 = coins, left = bagList().length;
+      shopTap({ x: SHOP_CLOSE.x + 10, y: SHOP_CLOSE.y + 10 }); const m = MODE;
+      const raw = localStorage.getItem(PROG_KEY) || '';
+      const okSave = raw.indexOf('"coins":885') >= 0 && raw.indexOf('"fbag":{}') >= 0;
+      document.title = 'TEST c0=' + c0 + ' sellKoi=' + c1 + ' buyWorms=' + c2 + ' bait=' + b2 + ' sellAll=' + c3 + ' bagLeft=' + left + ' mode=' + m + ' saved=' + okSave;
+    }, 60);
+    return;
+  }
+  if (s !== 'shop' && s !== 'shopbuy') return;
+  const wait = setInterval(function () {
+    if (pending > 0) return;
+    clearInterval(wait);
+    tuT = 3; baseUnlocked = true; doubleHook = true;
+    coins = 1234;
+    fbag = { tilapia: 3, goby: 2, crucian: 1, koi: 1, weed: 5, deadwood: 2, rhodeus: 1, shrimp: 1, hemiculter: 2 };
+    shopTab = s === 'shopbuy' ? 1 : 0;
+    MODE = 'shop';
+    setTimeout(function () {
+      let o = 'W' + W + 'H' + H;
+      try {
+      const l0 = bagList()[0] || {};
+      const d = ctx.getImageData(870, 452, 1, 1).data;
+        const e = ctx.getImageData(200, 452, 1, 1).data;
+        const f = ctx.getImageData(285, 1768, 1, 1).data;
+        const g2 = ctx.getImageData(795, 1768, 1, 1).data;
+        o += ' pill=' + d[0] + ',' + d[1] + ',' + d[2] + ' row=' + e[0] + ',' + e[1] + ',' + e[2] + ' sellall=' + f[0] + ',' + f[1] + ',' + f[2] + ' close=' + g2[0] + ',' + g2[1] + ',' + g2[2];
+      } catch (err) { o += ' ERR ' + err.message; }
+      document.title = 'SHOP keys=' + Object.keys(fbag).length + ' list=' + bagList().length + ' coins=' + coins + ' tab=' + shopTab + ' ' + o;
+    }, 400);
+  }, 60);
 })();
 </script>
 </body>
