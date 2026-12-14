@@ -27,6 +27,7 @@
 <div id="tip">首次加载会慢一点，转完就进游戏了</div>
 <script>
 (function () {
+  var VER = '202612141548';
   var fill = document.getElementById('fill'), pEl = document.getElementById('p');
   var total = 0, got = 0, done = false;
 
@@ -41,28 +42,49 @@
     document.open(); document.write(html); document.close();
   }
 
-  fetch('game.html', { cache: 'force-cache' }).then(function (res) {
-    if (!res.ok) throw new Error('HTTP ' + res.status);
-    total = +res.headers.get('Content-Length') || 0;
-    if (!res.body || !res.body.getReader) return res.text().then(boot);
-    var reader = res.body.getReader(), chunks = [];
-    return (function pump() {
-      return reader.read().then(function (r) {
-        if (r.done) {
-          var buf = new Uint8Array(got), off = 0;
-          for (var i = 0; i < chunks.length; i++) { buf.set(chunks[i], off); off += chunks[i].length; }
-          boot(new TextDecoder('utf-8').decode(buf));
-          return;
-        }
-        chunks.push(r.value); got += r.value.length;
-        setPct(total ? got / total : 0.4);
-        return pump();
-      });
-    })();
-  }).catch(function (e) {
-    pEl.textContent = '加载失败：' + e.message;
-    document.getElementById('tip').textContent = '刷新一下试试，或者直接打开 game.html';
-  });
+  function loadGame() {
+    fetch('game.html?v=' + encodeURIComponent(VER)).then(function (res) {
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      total = +res.headers.get('Content-Length') || 0;
+      if (!res.body || !res.body.getReader) return res.text().then(boot);
+      var reader = res.body.getReader(), chunks = [];
+      return (function pump() {
+        return reader.read().then(function (r) {
+          if (r.done) {
+            var buf = new Uint8Array(got), off = 0;
+            for (var i = 0; i < chunks.length; i++) { buf.set(chunks[i], off); off += chunks[i].length; }
+            boot(new TextDecoder('utf-8').decode(buf));
+            return;
+          }
+          chunks.push(r.value); got += r.value.length;
+          setPct(total ? got / total : 0.4);
+          return pump();
+        });
+      })();
+    }).catch(function (e) {
+      pEl.textContent = '加载失败：' + e.message;
+      document.getElementById('tip').textContent = '刷新一下试试，或者直接打开 game.html';
+    });
+  }
+
+  // 先问一下线上版本：对不上就带上新的版本号重新进，绕过微信的强缓存
+  var settled = false;
+  function settle() { if (!settled) { settled = true; loadGame(); } }
+  var timer = setTimeout(settle, 2500);
+
+  fetch('ver.txt?t=' + Date.now(), { cache: 'no-store' }).then(function (r) {
+    return r.text();
+  }).then(function (v) {
+    clearTimeout(timer);
+    v = (v || '').trim();
+    if (v && v !== VER) {
+      var key = 'bust_' + v;
+      try {
+        if (!sessionStorage.getItem(key)) { sessionStorage.setItem(key, '1'); settled = true; location.replace(location.pathname + '?v=' + encodeURIComponent(v)); return; }
+      } catch (err) {}
+    }
+    settle();
+  }).catch(function () { clearTimeout(timer); settle(); });
 })();
 </script>
 </body>
