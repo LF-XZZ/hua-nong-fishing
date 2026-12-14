@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>华农钓鱼模拟器</title>
+<style>
+  html,body{margin:0;height:100%;background:#0d1412;overflow:hidden;
+    font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;}
+  #wrap{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:26px;color:#dfe8d8;}
+  #fish{font-size:54px;animation:bob 1.8s ease-in-out infinite;}
+  @keyframes bob{0%,100%{transform:translateY(-4px) rotate(-4deg)}50%{transform:translateY(6px) rotate(4deg)}}
+  #t{font-size:19px;letter-spacing:.14em;opacity:.9}
+  #bar{width:66vw;max-width:320px;height:6px;border-radius:6px;background:rgba(230,240,220,.16);overflow:hidden}
+  #fill{height:100%;width:0;border-radius:6px;background:linear-gradient(90deg,#9fd08a,#d9e8a8);transition:width .2s}
+  #p{font-size:13px;opacity:.5;letter-spacing:.1em}
+  #tip{position:fixed;bottom:26px;left:0;right:0;text-align:center;font-size:12px;color:rgba(223,232,216,.35)}
+</style>
+</head>
+<body>
+<div id="wrap">
+  <div id="fish">🐟</div>
+  <div id="t">华 南 农 业 大 学 · 钓 鱼 模 拟 器</div>
+  <div id="bar"><div id="fill"></div></div>
+  <div id="p">正在收线…</div>
+</div>
+<div id="tip">首次加载会慢一点，转完就进游戏了</div>
+<script>
+(function () {
+  var fill = document.getElementById('fill'), pEl = document.getElementById('p');
+  var total = 0, got = 0, done = false;
+
+  function setPct(ratio) {
+    var v = Math.max(0, Math.min(1, ratio || 0));
+    fill.style.width = (v * 100).toFixed(1) + '%';
+    pEl.textContent = v >= 1 ? '马上就好…' : '正在收线… ' + Math.floor(v * 100) + '%';
+  }
+
+  function boot(html) {
+    if (done) return; done = true;
+    document.open(); document.write(html); document.close();
+  }
+
+  fetch('game.html', { cache: 'force-cache' }).then(function (res) {
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    total = +res.headers.get('Content-Length') || 0;
+    if (!res.body || !res.body.getReader) return res.text().then(boot);
+    var reader = res.body.getReader(), chunks = [];
+    return (function pump() {
+      return reader.read().then(function (r) {
+        if (r.done) {
+          var buf = new Uint8Array(got), off = 0;
+          for (var i = 0; i < chunks.length; i++) { buf.set(chunks[i], off); off += chunks[i].length; }
+          boot(new TextDecoder('utf-8').decode(buf));
+          return;
+        }
+        chunks.push(r.value); got += r.value.length;
+        setPct(total ? got / total : 0.4);
+        return pump();
+      });
+    })();
+  }).catch(function (e) {
+    pEl.textContent = '加载失败：' + e.message;
+    document.getElementById('tip').textContent = '刷新一下试试，或者直接打开 game.html';
+  });
+})();
+</script>
+</body>
+</html>
