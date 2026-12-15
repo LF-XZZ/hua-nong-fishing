@@ -310,7 +310,7 @@ function saveProg() {
   if (typeof tuT === 'undefined' || tuT < 1) return;   /* 还没进钓场不落盘 */
   try {
     const rec = {
-      v: 3, tutorial: 1, cut: lineCut ? 1 : 0, hook2: doubleHook ? 1 : 0, tuT: tuT >= 3 ? 3 : (tuT >= 2 ? 2 : 1), rod: rodSet, worm: bait, pack: packLeft, packOn: baitPack ? 1 : 0,
+      v: 3, tutorial: 1, cut: lineCut ? 1 : 0, hook2: doubleHook ? 1 : 0, hook2Gift: hook2Gift ? 1 : 0, tuT: tuT >= 3 ? 3 : (tuT >= 2 ? 2 : 1), rod: rodSet, worm: bait, pack: packLeft, packOn: baitPack ? 1 : 0,
       coins: coins, fbag: fbag, mig: bagMigrated ? 1 : 0, grill: grilled, baitSel: baitSel, digLeft: digLeft, aff: affection, feedLeft: feedLeft, feedUntil: feedUntil, fix: rodFixed ? 1 : 0, cnt: catchCount, base: baseUnlocked ? 1 : 0, mU: merchantUnlocked ? 1 : 0, mT: merchantTraded ? 1 : 0, t: Date.now()
     };
     localStorage.setItem(PROG_KEY, JSON.stringify(rec));
@@ -340,6 +340,8 @@ function restoreProgress() {
   baseUnlocked = !!p.base;
   lineCut = !!p.cut;
   doubleHook = !!p.hook2;
+  hook2Gift = p.hook2Gift != null ? !!p.hook2Gift : doubleHook;
+  if (doubleHook) lineCut = false;
   merchantUnlocked = !!p.mU;
   merchantTraded = !!p.mT;
   let bak = null;
@@ -1288,7 +1290,13 @@ function ensureCodex() {
     '#codex .tile .rk{position:absolute;top:8px;left:8px;font-size:11px;font-weight:700;color:#fff;',
     '  padding:2px 7px;border-radius:8px;letter-spacing:.04em}',
     '#codex .tile .ct{position:absolute;bottom:6px;right:9px;font-size:12px;color:rgba(242,239,228,.7)}',
-    '#codex .tile.off{opacity:.36}'
+    '#codex .tile .lk{position:absolute;bottom:6px;right:9px;font-size:11px;color:rgba(242,239,228,.45)}',
+    '#codex .tile.off{opacity:.36}',
+    '#codex .tile.locked{cursor:default;opacity:.74}',
+    '#codex .tile.locked:hover{transform:none;border-color:rgba(242,239,228,.14)}',
+    '#codex .tile.locked .th img{filter:grayscale(1) contrast(.55) brightness(.42) blur(1.5px)}',
+    '#codex .tile.locked .rk{opacity:.38}',
+    '#codex .tile.locked .nm{color:rgba(242,239,228,.42)}'
   ].join('');
   document.head.appendChild(st);
 
@@ -1309,9 +1317,9 @@ function thumbOf(id) {
   return (im && im.src) ? im.src : '';
 }
 
-function tile(id, n) {
+function tile(id, n, locked) {
   const c = CARDS[id]; if (!c) return null;
-  const d = document.createElement('div'); d.className = 'tile';
+  const d = document.createElement('div'); d.className = 'tile' + (locked ? ' locked' : '');
   const th = document.createElement('div'); th.className = 'th';
   const src = thumbOf(id); if (src) { const im = document.createElement('img'); im.src = src; th.appendChild(im); }
   const rk = document.createElement('div'); rk.className = 'rk'; rk.textContent = c.rarity;
@@ -1319,7 +1327,12 @@ function tile(id, n) {
   const nm = document.createElement('div'); nm.className = 'nm'; nm.textContent = c.name;
   d.appendChild(th); d.appendChild(rk); d.appendChild(nm);
   if (n && n > 1) { const ct = document.createElement('div'); ct.className = 'ct'; ct.textContent = '×' + n; d.appendChild(ct); }
-  d.onclick = function () { SFX.click(); openCard(id, null); };
+  if (locked) {
+    d.title = '尚未解锁';
+    const lk = document.createElement('div'); lk.className = 'lk'; lk.textContent = '未解锁'; d.appendChild(lk);
+  } else {
+    d.onclick = function () { SFX.click(); openCard(id, null); };
+  }
   return d;
 }
 
@@ -1328,7 +1341,13 @@ function openCodex() {
   ensureCodex();
   codexGrid.innerHTML = '';
   let nf = 0; for (const k in CODEX.fish) nf += CODEX.fish[k];
-  codexStat.textContent = '鱼 ' + Object.keys(CODEX.fish).length + ' 种 / 共 ' + nf + ' 尾  ·  竿 ' + CODEX.rods.length + ' 支';
+  const fishIds = Object.keys(CARDS).filter(function (id) { return CARDS[id].kind === 'fish'; });
+  fishIds.sort(function (a, b) {
+    const o = ['SSR', 'SR', 'R', 'N'];
+    return o.indexOf(CARDS[a].rarity) - o.indexOf(CARDS[b].rarity);
+  });
+  const unlockedSpecies = fishIds.filter(function (id) { return !!CODEX.fish[id]; }).length;
+  codexStat.textContent = '鱼 已解锁 ' + unlockedSpecies + ' / ' + fishIds.length + ' 种  ·  共 ' + nf + ' 尾  ·  竿 ' + CODEX.rods.length + ' 支';
 
   const s1 = document.createElement('div'); s1.className = 'sec'; s1.textContent = '鱼 竿';
   codexGrid.appendChild(s1);
@@ -1357,16 +1376,11 @@ function openCodex() {
   const s2 = document.createElement('div'); s2.className = 'sec'; s2.textContent = '鱼 获';
   codexGrid.appendChild(s2);
   const g2 = document.createElement('div'); g2.className = 'grid';
-  const ids = Object.keys(CODEX.fish);
-  if (!ids.length) {
-    const e = document.createElement('div'); e.className = 'sec';
-    e.style.letterSpacing = '0'; e.textContent = '还没有入护的鱼';
-    g2.appendChild(e);
-  }
-  ids.sort(function (a, b) {
-    const o = ['SSR', 'SR', 'R', 'N'];
-    return o.indexOf(CARDS[a].rarity) - o.indexOf(CARDS[b].rarity);
-  }).forEach(function (id) { const t = tile(id, CODEX.fish[id]); if (t) g2.appendChild(t); });
+  fishIds.forEach(function (id) {
+    const owns = CODEX.fish[id] || 0;
+    const t = tile(id, owns, owns <= 0);
+    if (t) g2.appendChild(t);
+  });
   codexGrid.appendChild(g2);
 
   codexEl.style.display = 'flex';
@@ -1820,7 +1834,7 @@ let state = ST.READY;
 let t0 = 0, camX = 1150, camTarget = 1150, bob = 0;
 let biteAt = 0, dipAt = 0, landAt = 0, biteWindow = 700;
 let rodBox = 'ROD_BAMBOO', rodAng = 0, lean = 0, shake = 0, rodSet = 'bamboo';
-let rings = [], floatPos = { x: FLOAT_POS.x, y: FLOAT_POS.y };
+let rings = [], splashes = [], floatPos = { x: FLOAT_POS.x, y: FLOAT_POS.y };
 let lureCharging = false, lureChargeAt = 0, lurePower = 0.55;
 let lureLand = { x: FLOAT_POS.x, y: FLOAT_POS.y }, lureReelTo = { x: FLOAT_POS.x, y: FLOAT_POS.y };
 let lureCastFrom = { x: 0, y: 0 }, lureDipBase = { x: FLOAT_POS.x, y: FLOAT_POS.y };
@@ -1833,11 +1847,12 @@ let lureReelP = 0, lureBiteP = 0.55, lureWindPhase = 0, lureWindDir = 0, lureWin
 let fightStamina = 1, fightDir = 1, fightX = 500, fightNext = 0, fightDurMs = 3000, fightRingAt = 0;
 let fightThrashNext = 0, fightDragNext = 0;
 let fightHeld = false, fightPointerDir = 0, fightKeyDir = 0;
-let fishT = -1, flyFrom = null, caughtNow = null;
+let fishT = -1, caughtNow = null, flyFrom = { x: 500, y: 1100 };
+const LAND_FLY_MS = 620, HAND_FLOP_MS = 700, LAND_TOTAL_MS = LAND_FLY_MS + HAND_FLOP_MS + 60;
 let msg = '', msgUntil = 0;
 let bait = 0, catchCount = 0, tuT = 0, firstFish = true;
 let digLeft = 5, digCd = 0, baseUnlocked = false, baseCam = 1, baitPack = false, storyExitTo = "pond";
-let lineCut = false, doubleHook = false, caughtExtra = null;
+let lineCut = false, doubleHook = false, hook2Gift = false, caughtExtra = null, caughtFromLure = false;
 let grillPending = false, grillPick = null, grillT0 = 0, grilled = 0;
 let grillQty = 1, grillPhase = '';
 let bagBack = 'pond';
@@ -2153,7 +2168,7 @@ const SENIOR_STORY = [
   { t: 'end' },
   { label: 'give' },
   { t: 'say', who: '黑猫前辈', text: '……行啊小子，这钩子给你，我留着也没用了。' },
-  { t: 'act', fn: () => { CODEX.fish.koi = Math.max(0, (CODEX.fish.koi || 0) - 1); saveCodex(); doubleHook = true; lineCut = false; saveProg(); } },
+  { t: 'act', fn: () => { CODEX.fish.koi = Math.max(0, (CODEX.fish.koi || 0) - 1); saveCodex(); doubleHook = true; hook2Gift = true; lineCut = false; saveProg(); } },
   { t: 'say', who: '我', text: '（换上了双子线钩 · 一次能上两条鱼）' },
   { t: 'act', fn: () => { storyExitTo = 'base'; } },
   { t: 'end' },
@@ -2481,6 +2496,11 @@ const SHOP_GOODS = [
   { key: 'worm', name: '蚯蚓 ×5', price: 120, desc: '省一次挖土，应急用', col: '#9fb08f', img: 'WORM' },
   { key: 'bait', name: '野战蓝鲫 ×1', price: 450, desc: '鲫鱼上鱼率 +20% · 可用 5 次', col: '#c9a6ff', img: 'BAIT_PACK' }
 ];
+function shopGoods() {
+  const goods = SHOP_GOODS.slice();
+  if (hook2Gift) goods.push({ key: 'hook2', name: '双钩子线', price: 500, desc: '手竿专属 · 一次能上两条鱼', col: '#c9a6ff', img: 'HOOK2' });
+  return goods;
+}
 const SHOP_TAB = [{ x: 120, y: 292, w: 380, h: 92 }, { x: 580, y: 292, w: 380, h: 92 }];
 function shopRarColor(r) { return r === 'SSR' ? '#ffd479' : (r === 'SR' ? '#c9a6ff' : (r === 'R' ? '#8fc7ff' : '#9fb08f')); }
 const SHOP_SELLALL = { x: 70, y: H - 200, w: 430, h: 96 };
@@ -2611,10 +2631,17 @@ function sellAll() {
   SFX.coinBig(); coinPop = performance.now(); saveProg();
 }
 function buyGood(g) {
+  if (g.key === 'hook2' && doubleHook && !lineCut) {
+    shopMsg = '双钩子线已经装好了'; shopMsgT = now; SFX.click(); return;
+  }
   if (coins < g.price) { shopMsg = '喵喵币不够，再去钓几条吧'; shopMsgT = now; SFX.click(); return; }
   coins -= g.price;
   if (g.key === 'worm') bait += 5;
   if (g.key === 'bait') { baitPack = true; packLeft += 5; }
+  if (g.key === 'hook2') {
+    doubleHook = true; hook2Gift = true; lineCut = false;
+    shopMsg = '买到 双钩子线 · 已装备'; shopMsgT = now; SFX.select(); saveProg(); return;
+  }
   shopMsg = '买到 ' + g.name; shopMsgT = now; SFX.select(); saveProg();
 }
 function shopTap(p) {
@@ -2632,9 +2659,10 @@ function shopTap(p) {
       if (p.y > y && p.y < y + 96 && p.x > 70 && p.x < W - 70) { sellFish(l[i].id); return; }
     }
   } else {
-    for (let i = 0; i < SHOP_GOODS.length; i++) {
+    const goods = shopGoods();
+    for (let i = 0; i < goods.length; i++) {
       const y = 430 + i * 200;
-      if (p.y > y && p.y < y + 180 && p.x > 70 && p.x < W - 70) { buyGood(SHOP_GOODS[i]); return; }
+      if (p.y > y && p.y < y + 180 && p.x > 70 && p.x < W - 70) { buyGood(goods[i]); return; }
     }
   }
 }
@@ -2700,9 +2728,11 @@ function drawShop(ts) {
     font(28, 700); ctx.fillStyle = '#e8d9a8';
     ctx.fillText('全部卖出 · ' + bagTotal() + ' 币', SHOP_SELLALL.x + SHOP_SELLALL.w / 2, SHOP_SELLALL.y + 60);
   } else {
-    for (let i = 0; i < SHOP_GOODS.length; i++) {
-      const g = SHOP_GOODS[i], y = 430 + i * 200, x = 70, w = W - 140;
-      const ok = coins >= g.price;
+    const goods = shopGoods();
+    for (let i = 0; i < goods.length; i++) {
+      const g = goods[i], y = 430 + i * 200, x = 70, w = W - 140;
+      const owned = g.key === 'hook2' && doubleHook && !lineCut;
+      const ok = coins >= g.price && !owned;
       ctx.fillStyle = 'rgba(238,232,214,0.07)'; rr(x, y, w, 180, 22); ctx.fill();
       ctx.strokeStyle = 'rgba(240,232,210,0.14)'; ctx.lineWidth = 2; rr(x, y, w, 180, 22); ctx.stroke();
       const ic = IMG[g.img];
@@ -2724,7 +2754,7 @@ function drawShop(ts) {
       rr(x + w - 290, y + 104, 230, 56, 16); ctx.fill();
       ctx.textAlign = 'center';
       font(24, 800); ctx.fillStyle = ok ? '#1c2418' : 'rgba(28,36,24,0.45)';
-      ctx.fillText('买', x + w - 175, y + 141);
+      ctx.fillText(owned ? '已拥有' : '买', x + w - 175, y + 141);
     }
   }
 
@@ -3027,7 +3057,8 @@ function exitStoryToPond() {
 }
 function resetPlay() {
   setState(ST.READY); rodSet = rodSetNow(); rodBox = rodBoxFor(ST.READY);
-  rodAng = 0; lean = 0; shake = 0; fishT = -1; caughtNow = null; rings.length = 0;
+  rodAng = 0; lean = 0; shake = 0; fishT = -1; caughtNow = null; rings.length = 0; splashes.length = 0;
+  flyFrom = { x: 500, y: 1100 };
   lureCharging = false; lurePower = 0.55; lureLand = lureLanding(lurePower);
   lureReelTo = lureReelEnd(lureLand); lureDipBase = { x: lureLand.x, y: lureLand.y };
   lureHookBase = { x: lureLand.x, y: lureLand.y }; lureRipAt = 0;
@@ -3036,7 +3067,7 @@ function resetPlay() {
   fightHeld = false; fightPointerDir = 0; fightKeyDir = 0;
   fightThrashNext = 0; fightDragNext = 0;
   SFX.reelStop(); SFX.reelUntil = 0;
-  caughtExtra = null;
+  caughtExtra = null; caughtFromLure = false;
   floatPos = isLureMode() ? { x: lureLand.x, y: lureLand.y } : { x: FLOAT_POS.x, y: FLOAT_POS.y };
 }
 function rodSetNow() { return tuT >= 3 ? (rodSet || 'bamboo') : 'old'; }
@@ -3165,7 +3196,7 @@ function lureCast(power) {
   SFX.cast();
   setState(ST.CAST);
   floatPos = { x: lureCastFrom.x, y: lureCastFrom.y };
-  rings.length = 0; rodAng = 0; fishT = -1; caughtNow = null;
+  rings.length = 0; rodAng = 0; fishT = -1; caughtNow = null; caughtFromLure = false;
 }
 function pondTap(p) {
   if (flash > 0) return;
@@ -3210,12 +3241,12 @@ function pondTap(p) {
       startFight(now);
     } else {
       SFX.catchSplash();
-      setState(ST.LAND); landAt = now;
+      startLanding(now);
       if (caughtNow && caughtNow.first) {
         setTimeout(function () {
           fishT = -1;
           openCard('crucian', function () { startStory(TUT2); });
-        }, 760);
+        }, LAND_TOTAL_MS + 20);
       }
     }
   } else if (state === ST.CHOICE) {
@@ -3228,6 +3259,7 @@ function pondTap(p) {
       const list = [];
       if (caughtNow) list.push(caughtNow);
       if (caughtExtra) list.push(caughtExtra);
+      const fromLure = caughtFromLure;
       caughtExtra = null;
       if (!list.length) { resetPlay(); return; }
       catchCount += list.length;
@@ -3235,7 +3267,7 @@ function pondTap(p) {
       saveProg();
       // 立刻离开 CHOICE：清掉 caughtNow / 复位钓柄，避免同一条鱼被反复"入护"
       resetPlay();
-      const cutNow = !isLureMode() && !canDoubleHook() && list.some(f => f.rarity === 'SSR');
+      const cutNow = !fromLure && !doubleHook && list.some(f => f.rarity === 'SSR');
       const openNext = (i) => {
         if (i >= list.length) {
           if (cutNow) startStory(CUT_STORY);
@@ -3254,6 +3286,7 @@ function pondUpdate(dt, ts) {
   camX += (camTarget - camX) * k;
   bob = Math.sin(ts / 620) * 3.4;
   if (flash > 0) flash = Math.max(0, flash - dt / 260);
+  updateSplashes(dt, ts);
 
   const leanWant = state === ST.HOOK ? 0.20 : (state === ST.FIGHT ? 0.08 : (state === ST.LAND || state === ST.CHOICE ? 0.09 : 0));
   lean += (leanWant - lean) * Math.min(1, dt / 240);
@@ -3376,12 +3409,12 @@ function pondUpdate(dt, ts) {
         startFight(ts);
       } else {
         SFX.catchSplash();
-        setState(ST.LAND); landAt = ts;
+        startLanding(ts);
         if (caughtNow && caughtNow.first) {
           setTimeout(() => {
             fishT = -1;
             openCard('crucian', () => { startStory(TUT2); });
-          }, 760);
+          }, LAND_TOTAL_MS + 20);
         }
       }
     }
@@ -3428,7 +3461,7 @@ function pondUpdate(dt, ts) {
     if (q >= 1) startSnap(ts);
   } else if (state === ST.LAND) {
     rodBox = rodBoxFor(ST.LAND);
-    if (tuT !== 1 && ts - landAt > 700 && state === ST.LAND) setState(ST.CHOICE);
+    if (tuT !== 1 && ts - landAt > LAND_TOTAL_MS && state === ST.LAND) setState(ST.CHOICE);
   } else if (state === ST.CHOICE) {
     rodBox = rodBoxFor(ST.CHOICE);
   } else if (state !== ST.SNAP) {
@@ -3459,7 +3492,8 @@ function pondUpdate(dt, ts) {
 let bendAt = 0;
 function resolveCatch(ts) {
   if (caughtNow) return;
-  fishT = ts; flyFrom = { x: floatPos.x, y: floatPos.y };
+  fishT = ts;
+  caughtFromLure = isLureMode();
   if (tuT === 1 || (firstFish && tuT < 2)) {
     tuT = 1; firstFish = false;
     caughtNow = { name: '鲫鱼', len: 24.6, kg: 0.0175 * Math.pow(24.6, 3) / 1000,
@@ -3468,6 +3502,16 @@ function resolveCatch(ts) {
     caughtNow = rollCatch(rodSetNow());
     caughtExtra = canDoubleHook() ? rollCatch(rodSetNow()) : null;
   }
+}
+function startLanding(ts) {
+  const from = state === ST.FIGHT
+    ? { x: fightX, y: FIGHT_Y + 18 }
+    : (isLureMode() ? { x: floatPos.x, y: floatPos.y } : { x: FLOAT_POS.x, y: FLOAT_POS.y });
+  flyFrom = { x: from.x, y: from.y };
+  fishT = ts;
+  landAt = ts;
+  setState(ST.LAND);
+  splashBurst(from.x, from.y, ts);
 }
 function startFight(ts) {
   if (!caughtNow) { setState(ST.LAND); landAt = ts; return; }
@@ -3490,7 +3534,7 @@ function finishFight(ts) {
   SFX.reelStop(); SFX.reelUntil = 0;
   SFX.thrash(0.40); SFX.drag(0.38);
   SFX.catchSplash();
-  setState(ST.LAND); landAt = ts;
+  startLanding(ts);
   say('鱼没力气了！', 1000);
 }
 function startBend(ts) {
@@ -3606,7 +3650,6 @@ function ensureSub() {
 function fishPos() {
   const len = caughtNow ? caughtNow.len : 26;
   const full = fishW(len) * ((caughtNow && caughtNow.disp) || 1);
-  const flying = state === ST.HOOK;
   if (state === ST.FIGHT) {
     return {
       x: fightX, y: FIGHT_Y + Math.sin(now / 360) * 12,
@@ -3614,16 +3657,28 @@ function fishPos() {
       flying: false, p: 1
     };
   }
-  if (flying) {
-    const p = Math.min(1, (now - fishT) / 780);
+  const flyAge = fishT > 0 ? now - fishT : 9999;
+  if (flyAge >= 0 && flyAge < LAND_FLY_MS) {
+    const p = Math.max(0, Math.min(1, flyAge / LAND_FLY_MS));
     const e = 1 - Math.pow(1 - p, 2);
+    const from = flyFrom;
     return {
-      x: flyFrom.x + (500 - flyFrom.x) * e,
-      y: flyFrom.y - 430 * Math.sin(Math.PI * e * 0.9) + (852 - flyFrom.y) * e,
-      w: full * (0.42 + 0.58 * e), rot: -0.9 + 0.84 * e, flying: true, p: p
+      x: from.x + (500 - from.x) * e + Math.sin(flyAge / 45) * 7 * (1 - p * 0.5),
+      y: from.y + (836 - from.y) * e - 430 * 4 * p * (1 - p) + Math.sin(flyAge / 55) * 4,
+      w: full * 0.74,
+      rot: -0.08 + Math.sin(flyAge / 50) * 0.16 * (1 - p * 0.4),
+      flying: true, p: 1
     };
   }
-  return { x: 500, y: 836 + Math.sin(now / 560) * 5, w: full * 0.74, rot: -0.06 + Math.sin(now / 900) * 0.03, flying: false, p: 1 };
+  const handAge = fishT > 0 ? now - fishT - LAND_FLY_MS : 9999;
+  const flop = Math.min(1, Math.max(0, 1 - handAge / HAND_FLOP_MS));
+  return {
+    x: 500 + Math.sin(now / 50) * 8 * flop,
+    y: 836 - Math.abs(Math.sin(now / 76)) * 22 * flop + Math.sin(now / 560) * 5,
+    w: full * 0.74,
+    rot: -0.06 + Math.sin(now / 900) * 0.03 + Math.sin(now / 45) * 0.14 * flop,
+    flying: false, p: 1
+  };
 }
 
 /* ---------- 画池塘 ---------- */
@@ -3651,6 +3706,7 @@ function drawPond(ts) {
     ctx.restore();
   }
   drawRings(ts);
+  drawSplashes(ts);
   const showFloat = state === ST.READY || state === ST.CAST || state === ST.WAIT || state === ST.DIP || state === ST.BITE || state === ST.HOOK || state === ST.BEND;
   if (showFloat) { if (isLureMode()) drawLure(ts); else drawFloat(ts); }
 
@@ -3754,6 +3810,39 @@ function drawRings(ts) {
   }
 }
 
+function splashBurst(x, y, ts) {
+  rings.push({ x: x, y: y, t: ts, r0: 10, r1: 120, life: 780, a: 0.60 });
+  rings.push({ x: x, y: y, t: ts + 50, r0: 6, r1: 74, life: 660, a: 0.40 });
+  for (let i = 0; i < 12; i++) {
+    const a = -Math.PI / 2 + (Math.random() - 0.5) * 1.55;
+    const sp = 90 + Math.random() * 200;
+    splashes.push({
+      x: x + (Math.random() - 0.5) * 28, y: y - 4,
+      vx: Math.cos(a) * sp, vy: Math.sin(a) * sp,
+      t: ts, life: 420 + Math.random() * 300, r: 3 + Math.random() * 4
+    });
+  }
+}
+function updateSplashes(dt, ts) {
+  for (let i = splashes.length - 1; i >= 0; i--) {
+    const s = splashes[i];
+    if (ts - s.t > s.life) { splashes.splice(i, 1); continue; }
+    s.x += s.vx * dt / 1000;
+    s.y += s.vy * dt / 1000;
+    s.vy += 620 * dt / 1000;
+  }
+}
+function drawSplashes(ts) {
+  for (const s of splashes) {
+    const p = Math.max(0, Math.min(1, (ts - s.t) / s.life));
+    const a = (1 - p) * 0.85;
+    ctx.fillStyle = 'rgba(236,246,239,' + a.toFixed(3) + ')';
+    ctx.beginPath();
+    ctx.arc(s.x, s.y, s.r * (1 - p * 0.35), 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
 function drawFloat(ts) {
   const im = IMG.FLOAT;
   if (!im || !im.width) return;
@@ -3819,13 +3908,6 @@ function drawFishOne(f, c, dxk, dyk, k, rot) {
 function drawFish(ts) {
   const f = fishPos();
   const pair = !!caughtExtra && state !== ST.READY;
-  if (f.flying) {
-    for (let i = 0; i < 8; i++) {
-      const a = i * 1.7 + f.p * 3, d = 40 + 130 * f.p;
-      ctx.fillStyle = 'rgba(224,234,218,' + (0.55 * (1 - f.p)).toFixed(2) + ')';
-      ctx.fillRect(f.x + Math.cos(a) * d, f.y + Math.sin(a) * d * 0.7, 6, 6);
-    }
-  }
   drawFishOne(f, caughtNow, pair ? 0.27 : 0, pair ? -0.06 : 0, pair ? 0.90 : 1, 0);
   if (pair) drawFishOne(f, caughtExtra, -0.36, 0.24, 0.78, -0.34);
 }
@@ -3833,7 +3915,8 @@ function drawFish(ts) {
 function drawPadPaw(ts) {
   const im = IMG.PAW_PAD;
   if (!im || !im.width) return;
-  const f = fishPos();
+  const fp = fishPos();
+  const f = { x: 500, y: 836, w: fp.w };
   const w = im.width * PAD_S, h = im.height * PAD_S;
   const p = state === ST.LAND ? Math.min(1, (ts - landAt) / 340) : 1;
   const e = 1 - Math.pow(1 - p, 3);
