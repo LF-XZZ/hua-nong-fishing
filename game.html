@@ -14,6 +14,24 @@
     background:rgba(20,18,15,0.86);color:#f4ecd8;border:2px solid rgba(228,206,160,0.7);
     border-radius:14px;outline:none;caret-color:#e8c887;z-index:9;
     font-family:"PingFang SC","Microsoft YaHei",system-ui,sans-serif;letter-spacing:.08em;}
+  #redeemMask{position:fixed;inset:0;display:none;align-items:center;justify-content:center;
+    background:rgba(10,14,10,0.62);z-index:80;font-family:"PingFang SC","Microsoft YaHei",system-ui,sans-serif;}
+  #redeemBox{box-sizing:border-box;width:min(560px,86vw);padding:34px 30px 26px;border-radius:24px;
+    background:rgba(250,246,232,0.97);border:2px solid rgba(60,52,36,0.22);
+    box-shadow:0 24px 70px rgba(0,0,0,0.4);text-align:center}
+  #redeemBox .rt{font-size:30px;font-weight:800;color:#2b2a26;letter-spacing:.12em}
+  #redeemBox .rs{margin-top:10px;font-size:15px;color:#807865}
+  #redeemIn{box-sizing:border-box;width:100%;margin-top:22px;padding:14px 16px;border-radius:14px;
+    border:2px solid rgba(120,104,72,0.3);background:rgba(255,255,255,0.75);color:#2b2a26;
+    font-size:26px;text-align:center;letter-spacing:.16em;outline:none;
+    -webkit-user-select:text;user-select:text}
+  #redeemIn:focus{border-color:#b39154;box-shadow:0 0 0 3px rgba(179,145,84,0.16)}
+  #redeemMsg{min-height:24px;margin-top:12px;font-size:15px;color:#b04a3c}
+  #redeemBtns{display:flex;gap:14px;margin-top:12px}
+  #redeemBtns button{flex:1;border:0;border-radius:14px;padding:14px 10px;font-size:19px;font-weight:700;
+    cursor:pointer;font-family:inherit}
+  #redeemCancel{background:rgba(43,42,38,0.09);color:#5d5748}
+  #redeemSubmit{background:#3f7d52;color:#fff7e4}
   #cardLayer{position:fixed;inset:0;display:none;z-index:60}
   #cardDim{position:absolute;inset:0;background:rgba(10,12,9,0.62);opacity:0;transition:opacity .45s ease}
   #cardGlow{position:absolute;left:50%;top:50%;width:1680px;height:1680px;margin:-840px 0 0 -840px;pointer-events:none;opacity:0;transform:scale(.55);rotate:0deg;transition:opacity .5s ease,transform .75s cubic-bezier(.16,1,.3,1);animation:cgSpin 18s linear infinite;will-change:transform,opacity}
@@ -42,6 +60,18 @@
 <body>
 <div id="wrap"><canvas id="cv"></canvas></div>
 <input id="nameIn" maxlength="8" autocomplete="off" spellcheck="false">
+<div id="redeemMask">
+  <div id="redeemBox">
+    <div class="rt">兑换码</div>
+    <div class="rs">输入兑换码，领取你的鱼</div>
+    <input id="redeemIn" maxlength="8" inputmode="numeric" autocomplete="off" spellcheck="false" placeholder="请输入兑换码">
+    <div id="redeemMsg"></div>
+    <div id="redeemBtns">
+      <button id="redeemCancel" type="button">取消</button>
+      <button id="redeemSubmit" type="button">兑换</button>
+    </div>
+  </div>
+</div>
 <script>
 function heartShape(cx, cy, s) {
   ctx.beginPath();
@@ -59,6 +89,11 @@ const ctx = cv.getContext('2d');
 const W = 1080, H = 1920;
 cv.width = W; cv.height = H;
 const nameIn = document.getElementById('nameIn');
+const redeemMask = document.getElementById('redeemMask');
+const redeemIn = document.getElementById('redeemIn');
+const redeemMsg = document.getElementById('redeemMsg');
+const redeemCancel = document.getElementById('redeemCancel');
+const redeemSubmit = document.getElementById('redeemSubmit');
 
 function fit() {
   const s = Math.min(innerWidth / W, innerHeight / H);
@@ -306,11 +341,11 @@ function withName(s) { return s.replace(/\{name\}/g, SAVE.name || '阿钓'); }
 const PROG_KEY = 'hn_progress_v1';
 const PROG_BAK = 'hn_progress_bak';
 function loadProg() { try { const s = localStorage.getItem(PROG_KEY); return s ? JSON.parse(s) : null; } catch (e) { return null; } }
-function saveProg() {
-  if (typeof tuT === 'undefined' || tuT < 1) return;   /* 还没进钓场不落盘 */
+function saveProg(force) {
+  if (force !== true && (typeof tuT === 'undefined' || tuT < 1)) return;   /* 还没进钓场不落盘 */
   try {
     const rec = {
-      v: 3, tutorial: 1, cut: lineCut ? 1 : 0, hook2: doubleHook ? 1 : 0, hook2Gift: hook2Gift ? 1 : 0, tuT: tuT >= 3 ? 3 : (tuT >= 2 ? 2 : 1), rod: rodSet, worm: bait, pack: packLeft, packOn: baitPack ? 1 : 0,
+      v: 3, tutorial: tuT >= 1 ? 1 : 0, cut: lineCut ? 1 : 0, hook2: doubleHook ? 1 : 0, hook2Gift: hook2Gift ? 1 : 0, tuT: tuT >= 3 ? 3 : (tuT >= 2 ? 2 : (tuT >= 1 ? 1 : 0)), rod: rodSet, worm: bait, pack: packLeft, packOn: baitPack ? 1 : 0,
       coins: coins, fbag: fbag, mig: bagMigrated ? 1 : 0, grill: grilled, baitSel: baitSel, digLeft: digLeft, aff: affection, feedLeft: feedLeft, feedUntil: feedUntil, fix: rodFixed ? 1 : 0, cnt: catchCount, base: baseUnlocked ? 1 : 0, mU: merchantUnlocked ? 1 : 0, mT: merchantTraded ? 1 : 0, t: Date.now()
     };
     localStorage.setItem(PROG_KEY, JSON.stringify(rec));
@@ -320,7 +355,18 @@ function saveProg() {
 }
 function restoreProgress() {
   const p = loadProg();
-  if (!p || !p.tutorial) return false;
+  if (!p) return false;
+  let bak0 = null;
+  try { bak0 = JSON.parse(localStorage.getItem(PROG_BAK) || 'null'); } catch (e) { bak0 = null; }
+  if (!p.tutorial) {
+    /* 在标题页兑换鱼时只保存鱼护/金币，不把新玩家直接标记成已过教程 */
+    if (typeof p.coins === 'number') coins = p.coins;
+    else if (bak0 && typeof bak0.coins === 'number') coins = bak0.coins;
+    if (p.fbag && typeof p.fbag === 'object') fbag = p.fbag;
+    else if (bak0 && bak0.fbag && typeof bak0.fbag === 'object') fbag = bak0.fbag;
+    if (typeof p.grill === 'number') grilled = p.grill;
+    return false;
+  }
   tuT = p.tuT === 1 ? 1 : (p.tuT === 2 ? 2 : 3);
   rodSet = p.rod || (tuT >= 3 ? 'bamboo' : 'old');
   if (rodSet === 'lure' && CODEX.rods.indexOf('rod_lure') < 0) rodSet = 'bamboo';
@@ -426,10 +472,81 @@ let fadeHold = 0, fadeHoldAt = 0;
 const TITLE_BTN = [
   { label: '开始游戏', cx: 903, cy: 951, key: 'start' },
   { label: '设置',     cx: 900, cy: 1052, key: 'opt' },
-  { label: '支持作者', cx: 900, cy: 1218, key: 'about' }
+  { label: '支持作者', cx: 900, cy: 1218, key: 'about' },
+  { label: '输入兑换码', cx: 900, cy: 1328, key: 'redeem' }
 ];
 TITLE_BTN.forEach(b => { b.x = b.cx - 138; b.y = b.cy - 52; b.w = 276; b.h = 104; });
 let titleHint = { text: '', until: 0 };
+const REDEEM_KEY = 'hn_redeem_v1';
+const REDEEM_CODES = {
+  '10001': { id: 'koi', name: '锦鲤' },
+  '10002': { id: 'hongji', name: '红鲫' },
+  '10003': { id: 'dakounian', name: '大口鲶鱼' }
+};
+function loadRedeemed() {
+  try {
+    const s = JSON.parse(localStorage.getItem(REDEEM_KEY) || '{}');
+    return s && typeof s === 'object' ? s : {};
+  } catch (e) { return {}; }
+}
+let redeemedCodes = loadRedeemed();
+let redeemBusy = false;
+function redeemCode(code) {
+  const key = String(code == null ? '' : code).trim();
+  const item = REDEEM_CODES[key];
+  if (!item) return { ok: false, msg: '兑换码无效，请检查后再试' };
+  if (redeemedCodes[key]) return { ok: false, msg: '这个兑换码已经用过了' };
+  redeemedCodes[key] = Date.now();
+  try { localStorage.setItem(REDEEM_KEY, JSON.stringify(redeemedCodes)); } catch (e) {}
+  addFishCard(item.id);
+  fbag[item.id] = (fbag[item.id] || 0) + 1;
+  saveProg(true);
+  return { ok: true, msg: '兑换成功：获得 ' + item.name + ' ×1' };
+}
+function openRedeem() {
+  redeemBusy = false;
+  redeemIn.value = '';
+  redeemMsg.textContent = '';
+  redeemMsg.style.color = '#b04a3c';
+  redeemMask.style.display = 'flex';
+  try { SFX.click(); } catch (e) {}
+  setTimeout(function () { try { redeemIn.focus(); } catch (e) {} }, 40);
+}
+function closeRedeem() {
+  redeemBusy = false;
+  redeemMask.style.display = 'none';
+  try { redeemIn.blur(); } catch (e) {}
+}
+function submitRedeem() {
+  if (redeemBusy) return;
+  const v = (redeemIn.value || '').trim();
+  if (!v) {
+    redeemMsg.textContent = '请输入兑换码';
+    redeemMsg.style.color = '#b04a3c';
+    try { redeemIn.focus(); } catch (e) {}
+    return;
+  }
+  const r = redeemCode(v);
+  redeemMsg.textContent = r.msg;
+  redeemMsg.style.color = r.ok ? '#3f7d52' : '#b04a3c';
+  try { SFX.click(); } catch (e) {}
+  if (r.ok) {
+    redeemBusy = true;
+    setTimeout(function () {
+      closeRedeem();
+      titleHint = { text: r.msg, until: performance.now() + 2200 };
+    }, 900);
+  } else {
+    try { redeemIn.focus(); redeemIn.select(); } catch (e) {}
+  }
+}
+redeemCancel.addEventListener('click', function () { try { SFX.click(); } catch (e) {} closeRedeem(); });
+redeemSubmit.addEventListener('click', submitRedeem);
+redeemMask.addEventListener('click', function (e) { if (e.target === redeemMask) closeRedeem(); });
+redeemIn.addEventListener('keydown', function (e) {
+  if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); submitRedeem(); }
+  else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeRedeem(); }
+});
 
 /* ---- 背景音乐 ---- */
 const BGM_SRC = "bgm.mp3";
@@ -495,6 +612,16 @@ function drawTitle(ts) {
   for (const b of TITLE_BTN) {
     ctx.save();
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    if (b.key === 'redeem') {
+      rr(b.x, b.cy - 46, b.w, 92, 46);
+      ctx.fillStyle = 'rgba(250,246,232,0.94)'; ctx.fill();
+      ctx.strokeStyle = 'rgba(46,54,40,0.55)'; ctx.lineWidth = 3; ctx.stroke();
+      font(32, 800);
+      ctx.fillStyle = '#2c3528';
+      ctx.fillText(b.label, b.cx, b.cy + 2);
+      ctx.restore();
+      continue;
+    }
     font(b.label.length >= 4 ? 32 : 42, 800);
     ctx.shadowColor = 'rgba(255,252,238,0.95)'; ctx.shadowBlur = 18;
     ctx.fillStyle = 'rgba(40,50,34,0.95)';
@@ -4360,6 +4487,7 @@ function tapAll(p) {
         }
         else if (b.key === 'about') { SFX.click(); openQR(); }
         else if (b.key === 'opt') { SFX.click(); settingsOpen = true; }
+        else if (b.key === 'redeem') { openRedeem(); }
         else { SFX.click(); titleHint = { text: '「' + b.label + '」还在做，先钓鱼吧', until: performance.now() + 1600 }; }
         return;
       }
@@ -4401,6 +4529,7 @@ function tapAll(p) {
   }
 }
 addEventListener('keydown', e => {
+  if (redeemMask.style.display === 'flex') return;
   if (MODE === 'pond' && state === ST.FIGHT && (e.code === 'ArrowLeft' || e.code === 'ArrowRight' || e.code === 'KeyA' || e.code === 'KeyD')) {
     e.preventDefault();
     fightKeyDir = (e.code === 'ArrowLeft' || e.code === 'KeyA') ? -1 : 1;
