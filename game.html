@@ -473,9 +473,11 @@ const TITLE_BTN = [
   { label: '开始游戏', cx: 903, cy: 951, key: 'start' },
   { label: '设置',     cx: 900, cy: 1052, key: 'opt' },
   { label: '支持作者', cx: 900, cy: 1218, key: 'about' },
-  { label: '输入兑换码', cx: 900, cy: 1328, key: 'redeem' }
+  { label: '兑换码', cx: 972, cy: 70, key: 'redeem' }
 ];
 TITLE_BTN.forEach(b => { b.x = b.cx - 138; b.y = b.cy - 52; b.w = 276; b.h = 104; });
+const redeemBtn = TITLE_BTN.find(b => b.key === 'redeem');
+redeemBtn.x = 882; redeemBtn.y = 39; redeemBtn.w = 180; redeemBtn.h = 62;
 let titleHint = { text: '', until: 0 };
 const REDEEM_KEY = 'hn_redeem_v1';
 const REDEEM_CODES = {
@@ -613,11 +615,11 @@ function drawTitle(ts) {
     ctx.save();
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     if (b.key === 'redeem') {
-      rr(b.x, b.cy - 46, b.w, 92, 46);
-      ctx.fillStyle = 'rgba(250,246,232,0.94)'; ctx.fill();
-      ctx.strokeStyle = 'rgba(46,54,40,0.55)'; ctx.lineWidth = 3; ctx.stroke();
-      font(32, 800);
-      ctx.fillStyle = '#2c3528';
+      rr(b.x, b.y, b.w, b.h, b.h / 2);
+      ctx.fillStyle = 'rgba(250,246,232,0.55)'; ctx.fill();
+      ctx.strokeStyle = 'rgba(60,52,36,0.20)'; ctx.lineWidth = 2; ctx.stroke();
+      font(24, 700);
+      ctx.fillStyle = 'rgba(44,53,40,0.72)';
       ctx.fillText(b.label, b.cx, b.cy + 2);
       ctx.restore();
       continue;
